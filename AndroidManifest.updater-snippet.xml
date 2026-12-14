@@ -1,4 +1,0 @@
-<!-- Merge these entries into your existing AndroidManifest.xml.
-     Put uses-permission directly under <manifest>, not inside <application>. -->
-<uses-permission android:name="android.permission.INTERNET" />
-<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
