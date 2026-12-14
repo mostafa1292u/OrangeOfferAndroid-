@@ -1,2 +1,0 @@
-# OrangeOfferAndroid-
-Orange Offer Android
