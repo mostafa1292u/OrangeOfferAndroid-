@@ -2,36 +2,71 @@
 name: Build Orange Offer APK
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - main
 
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
+      # تحميل أحدث نسخة من فرع main
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
 
+      # تثبيت Java 17
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
 
+      # إعداد Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Build APK
-        run: gradle :app:assembleDebug
+      # عرض معلومات المشروع
+      - name: Check project files
+        run: |
+          echo "Project structure:"
+          ls -la
+          echo "App structure:"
+          ls -la app
+          echo "Checking Gradle files..."
+          test -f settings.gradle
+          test -f build.gradle
+          test -f app/build.gradle
+          test -f app/src/main/AndroidManifest.xml
 
+      # بناء نسخة Debug APK
+      - name: Build Debug APK
+        run: gradle --no-daemon :app:assembleDebug
+
+      # التأكد من وجود APK
+      - name: Verify APK
+        run: |
+          find app/build/outputs/apk -type f -name "*.apk"
+          test -n "$(find app/build/outputs/apk -type f -name '*.apk' -print -quit)"
+
+      # رفع APK كملف قابل للتنزيل
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: OrangeOffer-Debug-APK
+          name: OrangeOffer-Android-APK
           path: app/build/outputs/apk/debug/*.apk
-          
+          if-no-files-found: error
+          retention-days: 14
