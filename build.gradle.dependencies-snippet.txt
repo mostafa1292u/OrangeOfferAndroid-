@@ -1,0 +1,4 @@
+// Add inside the existing dependencies { } block.
+// Keep your existing dependencies; do not replace the whole file.
+implementation "androidx.work:work-runtime:2.10.0"
+implementation "androidx.core:core:1.15.0"
