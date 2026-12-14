@@ -8,6 +8,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.view.animation.Animation;
+import android.view.animation.TranslateAnimation;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
 import android.widget.*;
@@ -21,6 +23,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     private static final String BASE = "https://services.orange.eg";
     private static final String CHANNEL = "MobinilAndMe";
+    // كلمة مرور القناة مضمنة حسب طلب المستخدم؛ يمكن استخراجها من APK.
+    private static final String CHANNEL_PASSWORD = "ig3yh*mk5l42@oj7QAR8yF";
     private static final int ORANGE = Color.rgb(255,121,0);
     private static final int BG = Color.rgb(250,248,246);
     private static final int INK = Color.rgb(38,38,38);
@@ -29,12 +33,13 @@ public class MainActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout root, content, actions;
     private TextView title, subtitle, stepLabel;
-    private EditText phoneInput, passwordInput, channelInput;
+    private EditText phoneInput, passwordInput;
     private String phone, accessToken, channelPassword;
     private JSONArray offers = new JSONArray(), appGroups = new JSONArray();
     private int step = 0, offerIndex = -1, validityIndex = -1, quotaIndex = -1;
     private JSONObject selectedOffer, selectedLayer, selectedDetail;
     private boolean busy = false;
+    private int catalogCategory = 0; // 0 وحدات، 1 ميجابايت، 2 دقائق
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -174,8 +179,6 @@ public class MainActivity extends Activity {
         addField("رقم الهاتف", phoneInput);
         passwordInput = edit("كلمة مرور Orange", true);
         addField("كلمة مرور Orange", passwordInput);
-        channelInput = edit("كلمة مرور القناة", true);
-        addField("كلمة مرور القناة", channelInput);
         Button login = button("تسجيل الدخول وتحميل العروض  ←", true);
         addButtonRow(null, login);
         login.setOnClickListener(v -> doLogin());
@@ -184,9 +187,11 @@ public class MainActivity extends Activity {
     private void doLogin() {
         phone = phoneInput.getText().toString().trim();
         String password = passwordInput.getText().toString();
-        channelPassword = channelInput.getText().toString();
-        if (!phone.matches("\\d{11}") || password.isEmpty() || channelPassword.isEmpty()) {
-            message("تأكد من رقم الهاتف وكلمة المرور وكلمة مرور القناة.");
+        channelPassword = CHANNEL_PASSWORD;
+        if (!phone.matches("\\d{11}") || password.isEmpty()) {
+            markError(phoneInput);
+            if (password.isEmpty()) markError(passwordInput);
+            message("تأكد من كتابة رقم الهاتف المكوّن من 11 رقمًا وكلمة مرور Orange.");
             return;
         }
         setBusy(true, "جاري تسجيل الدخول وتحميل العروض...");
@@ -203,12 +208,20 @@ public class MainActivity extends Activity {
                 if (appGroups == null) appGroups = new JSONArray();
                 runOnUiThread(() -> {
                     passwordInput.setText("");
+                    clearError(phoneInput); clearError(passwordInput);
                     setBusy(false, null);
                     step = 0; offerIndex = validityIndex = quotaIndex = -1;
                     showWizard();
                 });
             } catch (Exception ex) {
-                runOnUiThread(() -> { setBusy(false, null); message(ex.getMessage()); });
+                runOnUiThread(() -> {
+                    setBusy(false, null);
+                    String err = ex.getMessage() == null ? "" : ex.getMessage().toLowerCase();
+                    if (err.contains("401") || err.contains("unauthorized") || err.contains("invalid") || err.contains("password") || err.contains("dial") || err.contains("phone") || err.contains("كلمة المرور") || err.contains("رقم")) {
+                        markError(phoneInput); markError(passwordInput);
+                    }
+                    message(ex.getMessage());
+                });
             }
         });
     }
@@ -327,17 +340,93 @@ public class MainActivity extends Activity {
     }
 
     private void renderTypes() {
-        baseScreen("اختار نوع العرض", "الخطوة 1 من 4 • اختار النوع المناسب ليك.");
-        for (int i=0;i<offers.length();i++) {
-            final int index=i;
-            JSONObject o=offers.optJSONObject(i);
-            card(o.optString("OfferTypeTitle","عرض"), "اضغط لاختيار هذا النوع", offerIndex==i, () -> {
-                offerIndex=index; validityIndex=-1; quotaIndex=-1; step=1; showWizard();
-            });
+        baseScreen("اختار عرضك", "العروض المتاحة لخطك • ابدأ من الوحدات ويمكنك التبديل بين الأنواع.");
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setGravity(Gravity.CENTER);
+        String[] names = {"الوحدات", "الميجابايت", "الدقائق"};
+        for (int i = 0; i < names.length; i++) {
+            final int category = i;
+            Button tab = button(names[i], catalogCategory == i);
+            tab.setTextSize(12);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, dp(44), 1);
+            tp.setMargins(dp(3), 0, dp(3), dp(12));
+            tabs.addView(tab, tp);
+            tab.setOnClickListener(v -> { catalogCategory = category; renderTypes(); });
+        }
+        content.addView(tabs);
+
+        boolean hasOrangePicks = false;
+        for (int i = 0; i < offers.length(); i++) {
+            JSONObject o = offers.optJSONObject(i);
+            if (o != null && isOrangePick(o) && categoryOf(o) == catalogCategory) hasOrangePicks = true;
+        }
+        if (hasOrangePicks) {
+            TextView favTitle = text("اختيارات Orange المميزة", 17, ORANGE, true);
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
+            fp.bottomMargin = dp(10);
+            content.addView(favTitle, fp);
+            for (int i = 0; i < offers.length(); i++) {
+                JSONObject o = offers.optJSONObject(i);
+                if (o != null && isOrangePick(o) && categoryOf(o) == catalogCategory) addCatalogOffer(o, i, true);
+            }
+        }
+
+        TextView allTitle = text(hasOrangePicks ? "باقي العروض" : "العروض المتاحة", 17, INK, true);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, -2);
+        ap.topMargin = dp(8); ap.bottomMargin = dp(10);
+        content.addView(allTitle, ap);
+        int count = 0;
+        for (int i = 0; i < offers.length(); i++) {
+            JSONObject o = offers.optJSONObject(i);
+            if (o != null && categoryOf(o) == catalogCategory && !isOrangePick(o)) {
+                addCatalogOffer(o, i, false); count++;
+            }
+        }
+        if (!hasOrangePicks && count == 0) {
+            TextView empty = text("لا توجد عروض من هذا النوع حاليًا.", 14, MUTED, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(24), 0, dp(24));
+            content.addView(empty);
         }
         Button exit=button("تسجيل الخروج",false);
         addButtonRow(null,exit);
         exit.setOnClickListener(v -> showLogin());
+    }
+
+    private int categoryOf(JSONObject offer) {
+        String value = (offer.optString("OfferTypeTitle", "") + " " + offer.optString("OfferTypeName", "")).toLowerCase();
+        if (value.contains("ميجا") || value.contains("ميجابايت") || value.contains("mb") || value.contains("data")) return 1;
+        if (value.contains("دقيق") || value.contains("minutes") || value.contains("minute") || value.contains("voice")) return 2;
+        return 0;
+    }
+
+    // تُقرأ علامات التمييز فقط إذا أرسلها API صراحةً؛ لا نخترع ترشيحات من عندنا.
+    private boolean isOrangePick(JSONObject offer) {
+        return offer.optBoolean("IsFavorite", false) || offer.optBoolean("IsFeatured", false)
+            || offer.optBoolean("IsRecommended", false) || offer.optBoolean("IsSpecialOffer", false)
+            || offer.optBoolean("IsBestOffer", false);
+    }
+
+    private void addCatalogOffer(JSONObject offer, int index, boolean featured) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(12), dp(12), dp(12));
+        row.setBackground(shape(Color.WHITE, featured ? ORANGE : Color.rgb(235,229,223)));
+        LinearLayout info = column();
+        TextView name = text(offer.optString("OfferTypeTitle", "عرض Orange"), 15, INK, true);
+        TextView desc = text(featured ? "اختيار مميز من Orange" : "اضغط لعرض تفاصيل وباقات هذا العرض", 11, MUTED, false);
+        info.addView(name); info.addView(desc);
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView arrow = text("‹", 26, ORANGE, true);
+        arrow.setGravity(Gravity.CENTER);
+        row.addView(arrow, new LinearLayout.LayoutParams(dp(28), dp(36)));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+        rp.bottomMargin = dp(9);
+        content.addView(row, rp);
+        row.setOnClickListener(v -> {
+            offerIndex = index; validityIndex = -1; quotaIndex = -1; step = 1; showWizard();
+        });
     }
 
     private void renderValidities() {
@@ -469,9 +558,26 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void markError(EditText field) {
+        if (field == null) return;
+        field.setBackground(shape(Color.rgb(255, 239, 239), Color.rgb(220, 35, 35)));
+        TranslateAnimation shake = new TranslateAnimation(-dp(8), dp(8), 0, 0);
+        shake.setDuration(65); shake.setRepeatCount(5); shake.setRepeatMode(Animation.REVERSE);
+        field.startAnimation(shake);
+    }
+
+    private void clearError(EditText field) {
+        if (field != null) field.setBackground(shape(Color.WHITE, Color.rgb(232,226,220)));
+    }
+
     private void message(String msg) {
-        new AlertDialog.Builder(this).setTitle("Orange Offer").setMessage(msg==null?"حدث خطأ غير معروف.":msg)
-            .setPositiveButton("حسنًا",null).show();
+        TextView body = text(msg == null ? "حدث خطأ غير معروف." : msg, 14, Color.rgb(190, 20, 20), true);
+        body.setPadding(dp(8), dp(12), dp(8), dp(12));
+        body.setBackground(shape(Color.rgb(255, 242, 242), Color.rgb(220, 35, 35)));
+        new AlertDialog.Builder(this).setTitle("تعذر إكمال العملية")
+            .setView(body).setPositiveButton("حسنًا", null).show();
+        body.setAlpha(0.25f);
+        body.animate().alpha(1f).setDuration(350).start();
     }
 
     @Override public void onBackPressed() {
