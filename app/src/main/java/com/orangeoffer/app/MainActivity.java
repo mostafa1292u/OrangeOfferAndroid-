@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
 
     private void showLogin() {
         baseScreen("اختار عرضك بطريقتك", "سجّل الدخول لتحميل العروض المتاحة على خطك.");
-        TextView info = text("Mostafa",12, MUTED, false);
+        TextView info = text("بيانات الدخول تُستخدم لإتمام طلب API ولا تُحفظ في ملفات التطبيق.", 12, MUTED, false);
         info.setBackground(shape(Color.WHITE, Color.rgb(240,234,228)));
         info.setPadding(dp(14), dp(14), dp(14), dp(14));
         content.addView(info);
@@ -251,6 +251,248 @@ public class MainActivity extends Activity {
 
                 offers = eligible;
                 appGroups = data.optJSONArray("ApplicationFamilyGroups");
+                if (appGroups == null) appGroups = new JSONArray();
+
+                runOnUiThread(() -> {
+                    passwordInput.setText("");
+                    clearError(phoneInput);
+                    clearError(passwordInput);
+                    setBusy(false, null);
+                    step = 0;
+                    catalogCategory = 0;
+                    offerIndex = validityIndex = quotaIndex = -1;
+                    selectDefaultOfferForCategory();
+                    if (offerIndex < 0) {
+                        for (int c = 1; c <= 2 && offerIndex < 0; c++) {
+                            catalogCategory = c;
+                            selectDefaultOfferForCategory();
+                        }
+                    }
+                    showWizard();
+                });
+
+            } catch (Exception ex) {
+                runOnUiThread(() -> {
+                    setBusy(false, null);
+                    String error = ex.getMessage() == null
+                        ? "حدث خطأ أثناء تحميل العروض." : ex.getMessage();
+
+                    showLoginMessage("تعذر تحميل العروض: " + error, false);
+                });
+            }
+        });
+    }
+
+    private void showLoginMessage(String error, boolean invalidCredentials) {
+        showLogin();
+
+        phoneInput.setText(phone);
+        passwordInput.setText("");
+
+        if (invalidCredentials) {
+            markError(phoneInput);
+            markError(passwordInput);
+        }
+
+        TextView errorText = text(error, 14, Color.rgb(190, 35, 35), true);
+        errorText.setPadding(dp(8), dp(12), dp(8), dp(12));
+        content.addView(errorText, 0);
+    }
+
+    private JSONObject post(String path, JSONObject payload, boolean login, String token) throws Exception {
+        URL url = new URL(BASE + path);
+        HttpURLConnection c = (HttpURLConnection) url.openConnection();
+        c.setRequestMethod("POST");
+        c.setConnectTimeout(30000);
+        c.setReadTimeout(30000);
+        c.setDoOutput(true);
+        c.setRequestProperty("User-Agent", login ? "okhttp/4.10.0" : "okhttp/4.12.0");
+        c.setRequestProperty("Connection", "Keep-Alive");
+        c.setRequestProperty("Accept-Encoding", "gzip");
+        c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        if (!login) {
+            c.setRequestProperty("IsAndroid", "true");
+            c.setRequestProperty("OsVersion", "16");
+            c.setRequestProperty("AppVersion", "10.4.3");
+            c.setRequestProperty("isEasyLogin", "true");
+            c.setRequestProperty("Token", token);
+        }
+        byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+        c.getOutputStream().write(bytes);
+        int status = c.getResponseCode();
+        InputStream stream = status >= 400 ? c.getErrorStream() : c.getInputStream();
+        String body = "";
+        if (stream != null) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096]; int n;
+            while ((n = stream.read(buf)) != -1) out.write(buf, 0, n);
+            body = out.toString("UTF-8");
+            stream.close();
+        }
+        c.disconnect();
+        if (status == 401 && login) {
+            throw new Exception("LOGIN_INVALID_CREDENTIALS");
+        }
+
+        if (status != 200) {
+            throw new Exception("استجابة Orange: HTTP " + status + "\n"
+                + body.substring(0, Math.min(450, body.length())));
+        }
+        try {
+            return new JSONObject(body);
+        } catch (JSONException e) {
+            if (body.contains("Request Rejected") || body.contains("Support ID")) {
+                throw new Exception("بوابة حماية Orange رفضت الطلب. لم يتم تجاوز الحماية.\n" + body.replaceAll("<[^>]*>", " ").trim().substring(0, Math.min(350, body.replaceAll("<[^>]*>", " ").trim().length())));
+            }
+            throw new Exception("السيرفر لم يُرجع JSON صالحاً.");
+        }
+    }
+
+    private String login(String number, String password, String channelPass) throws Exception {
+        JSONObject channel = new JSONObject();
+        channel.put("ChannelName", CHANNEL);
+        channel.put("Password", channelPass);
+        JSONObject p = new JSONObject();
+        p.put("appVersion", "9.0.1");
+        p.put("channel", channel);
+        p.put("dialNumber", number);
+        p.put("isAndroid", true);
+        p.put("lang", "ar");
+        p.put("password", password);
+        JSONObject data = post("/SignIn.svc/SignInUser", p, true, null);
+        JSONObject result = data.optJSONObject("SignInUserResult");
+        String token = result == null ? "" : result.optString("AccessToken", "");
+
+        if (token == null || token.trim().isEmpty()
+                || token.equalsIgnoreCase("null")
+                || token.equalsIgnoreCase("failed")
+                || token.equalsIgnoreCase("fail")) {
+            throw new Exception("LOGIN_INVALID_CREDENTIALS");
+        }
+
+        return token;
+    }
+
+    private JSONObject inquire(String number, String password, String token, String channelPass) throws Exception {
+        JSONObject p = new JSONObject();
+        p.put("ChannelName", CHANNEL);
+        p.put("ChannelPassword", channelPass);
+        p.put("Dial", number);
+        p.put("Language", "ar");
+        p.put("Password", password);
+        JSONObject data = post("/APIs/Promotions/api/DesignYourOffer/Inquire", p, false, token);
+        if (data.optInt("ErrorCode", -1) != 0) throw new Exception(data.optString("ErrorDescription", "تعذر تحميل العروض."));
+        return data;
+    }
+
+    private void setBusy(boolean value, String message) {
+        busy = value;
+        if (value) {
+            content.removeAllViews();
+            ProgressBar bar = new ProgressBar(this);
+            content.addView(bar);
+            TextView t = text(message, 14, MUTED, false);
+            t.setGravity(Gravity.CENTER);
+            content.addView(t);
+            actions.removeAllViews();
+        }
+    }
+
+    private void showWizard() {
+        renderTypes();
+    }
+
+    private JSONObject currentOffer() { return offers.optJSONObject(offerIndex); }
+    private JSONArray currentLayers() {
+        JSONObject o = currentOffer();
+        JSONArray a = o == null ? null : o.optJSONArray("ValidityLayerItems");
+        return a == null ? new JSONArray() : a;
+    }
+    private JSONObject currentLayer() { return currentLayers().optJSONObject(validityIndex); }
+    private JSONArray currentDetails() {
+        JSONObject l = currentLayer();
+        JSONArray a = l == null ? null : l.optJSONArray("OfferDetailsItems");
+        return a == null ? new JSONArray() : a;
+    }
+
+    private void selectDefaultOfferForCategory() {
+        int preferred = -1;
+        int first = -1;
+        for (int i = 0; i < offers.length(); i++) {
+            JSONObject o = offers.optJSONObject(i);
+            if (o == null || categoryOf(o) != catalogCategory) continue;
+            if (first < 0) first = i;
+            if (isOrangePick(o)) { preferred = i; break; }
+        }
+        offerIndex = preferred >= 0 ? preferred : first;
+        validityIndex = 0;
+        quotaIndex = 0;
+        if (offerIndex >= 0) {
+            JSONArray layers = currentLayers();
+            if (layers.length() == 0) validityIndex = -1;
+            else {
+                JSONArray details = currentDetails();
+                if (details.length() == 0) quotaIndex = -1;
+            }
+        } else {
+            validityIndex = quotaIndex = -1;
+        }
+    }
+
+    private void renderTypes() {
+        baseScreen("اختار عرضك", "العروض المتاحة لخطك • ابدأ من الوحدات ويمكنك التبديل بين الأنواع.");
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setGravity(Gravity.CENTER);
+        String[] names = {"الوحدات", "الميجابايت", "الدقائق"};
+        for (int i = 0; i < names.length; i++) {
+            final int category = i;
+            Button tab = button(names[i], catalogCategory == i);
+            tab.setTextSize(12);
+            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, dp(46), 1);
+            tp.setMargins(dp(3), 0, dp(3), dp(18));
+            tabs.addView(tab, tp);
+            tab.setOnClickListener(v -> {
+                catalogCategory = category;
+                selectDefaultOfferForCategory();
+                renderTypes();
+            });
+        }
+        content.addView(tabs);
+
+        if (offerIndex < 0 || currentOffer() == null || categoryOf(currentOffer()) != catalogCategory) {
+            selectDefaultOfferForCategory();
+        }
+
+        JSONObject offer = currentOffer();
+        if (offer == null) {
+            TextView empty = text("لا توجد عروض من هذا النوع حاليًا.", 15, MUTED, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(30), 0, dp(30));
+            content.addView(empty);
+            addBottomSummary(0, "—");
+            Button logout = button("تسجيل الخروج", false);
+            addButtonRow(null, logout);
+            logout.setOnClickListener(v -> showLogin());
+            return;
+        }
+
+        TextView daysTitle = text("اختيار عدد الأيام", 20, INK, true);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
+        titleParams.topMargin = dp(18);
+        titleParams.bottomMargin = dp(12);
+        content.addView(daysTitle, titleParams);
+
+        JSONArray layers = currentLayers();
+        LinearLayout daysStrip = new LinearLayout(this);
+        daysStrip.setOrientation(LinearLayout.HORIZONTAL);
+        HorizontalScrollView daysScroll = new HorizontalScrollView(this);
+        daysScroll.setHorizontalScrollBarEnabled(false);
+        daysScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        daysScroll.addView(daysStrip);
+        for (int i = 0; i < layers.length(); i++) {
+            final int index = i;.optJSONArray("ApplicationFamilyGroups");
                 if (appGroups == null) appGroups = new JSONArray();
 
                 runOnUiThread(() -> {
