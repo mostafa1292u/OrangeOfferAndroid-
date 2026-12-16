@@ -58,10 +58,13 @@ public class MainActivity extends Activity {
     private int catalogCategory = 0;
 
     @Override
-    public void onCreate(Bundle state) {
-        super.onCreate(state);
-        showLogin();
-    }
+public void onCreate(Bundle state) {
+    super.onCreate(state);
+    showLogin();
+
+    // فحص التحديثات عند فتح التطبيق
+    UpdateManager.check(this);
+}
 
     private int dp(float n) {
         return (int)(n * getResources().getDisplayMetrics().density + 0.5f);
