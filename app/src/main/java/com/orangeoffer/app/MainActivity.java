@@ -259,7 +259,7 @@ public void onCreate(Bundle state) {
         );
 
         TextView info = text(
-            "بيانات الدخول تُستخدم لإتمام طلب API ولا تُحفظ في ملفات التطبيق.",
+            ".   🍊🍊Mostafa🍊🍊",
             12, MUTED, false
         );
 
