@@ -492,227 +492,152 @@ public class MainActivity extends Activity {
         daysScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         daysScroll.addView(daysStrip);
         for (int i = 0; i < layers.length(); i++) {
-            final int index = i;.optJSONArray("ApplicationFamilyGroups");
-                if (appGroups == null) appGroups = new JSONArray();
+            final int index = i;
+            JSONObject layer = layers.optJSONObject(i);
+            JSONObject validity = layer == null ? null : layer.optJSONObject("ValidityItem");
+            if (validity == null) validity = new JSONObject();
+            String number = validity.optString("Validity", "");
+            String unit = validity.optString("Title", "أيام");
+            boolean chosen = i == validityIndex;
+            LinearLayout tile = selectorTile(number, unit, chosen, 82);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(112), dp(94));
+            lp.setMargins(dp(4), 0, dp(8), dp(4));
+            daysStrip.addView(tile, lp);
+            tile.setOnClickListener(v -> {
+                validityIndex = index;
+                quotaIndex = 0;
+                renderTypes();
+            });
+        }
+        content.addView(daysScroll);
+        TextView daysHint = text("اسحب يمينًا ويسارًا لرؤية باقي المدد.", 12, MUTED, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(-1, -2);
+        hintParams.topMargin = dp(10);
+        hintParams.bottomMargin = dp(20);
+        content.addView(daysHint, hintParams);
 
-                runOnUiThread(() -> {
-                    passwordInput.setText("");
-                    clearError(phoneInput);
-                    clearError(passwordInput);
-                    setBusy(false, null);
-                    step = 0;
-                    offerIndex = validityIndex = quotaIndex = -1;
-                    showWizard();
-                });
+        TextView quotaTitle = text("اختيار عدد الوحدات", 20, INK, true);
+        LinearLayout.LayoutParams qt = new LinearLayout.LayoutParams(-1, -2);
+        qt.bottomMargin = dp(12);
+        content.addView(quotaTitle, qt);
 
-            } catch (Exception ex) {
-                runOnUiThread(() -> {
-                    setBusy(false, null);
-                    String error = ex.getMessage() == null
-                        ? "حدث خطأ أثناء تحميل العروض." : ex.getMessage();
+        JSONArray details = currentDetails();
+        LinearLayout quotaStrip = new LinearLayout(this);
+        quotaStrip.setOrientation(LinearLayout.HORIZONTAL);
+        HorizontalScrollView quotaScroll = new HorizontalScrollView(this);
+        quotaScroll.setHorizontalScrollBarEnabled(false);
+        quotaScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        quotaScroll.addView(quotaStrip);
+        for (int i = 0; i < details.length(); i++) {
+            final int index = i;
+            JSONObject detail = details.optJSONObject(i);
+            if (detail == null) continue;
+            String quota = detail.optString("Quota", "");
+            String extra = detail.optString("ExtraQuota", "");
+            String price = detail.optString("DiscountedPrice", detail.optString("Price", "—"));
+            if (price.isEmpty() || price.equals("null")) price = detail.optString("Price", "—");
+            String unit = detail.optString("PriceUnitOfMeasurement", "جنيه");
+            boolean chosen = i == quotaIndex;
+            LinearLayout tile = selectorTile(quota, "وحدة", chosen, 90);
+            TextView more = text("إضافي " + (extra.isEmpty() || extra.equals("null") ? "—" : extra), 10, chosen ? Color.WHITE : MUTED, false);
+            more.setGravity(Gravity.CENTER);
+            tile.addView(more);
+            TextView priceText = text(price + " " + unit, 11, chosen ? Color.WHITE : MUTED, true);
+            priceText.setGravity(Gravity.CENTER);
+            tile.addView(priceText);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(126), dp(116));
+            lp.setMargins(dp(4), 0, dp(8), dp(4));
+            quotaStrip.addView(tile, lp);
+            tile.setOnClickListener(v -> {
+                quotaIndex = index;
+                renderTypes();
+            });
+        }
+        content.addView(quotaScroll);
+        TextView quotaHint = text("الكميات والأسعار تأتي مباشرة من السيرفر، والشريط قابل للسحب.", 12, MUTED, false);
+        LinearLayout.LayoutParams qh = new LinearLayout.LayoutParams(-1, -2);
+        qh.topMargin = dp(10);
+        qh.bottomMargin = dp(12);
+        content.addView(quotaHint, qh);
 
-                    showLoginMessage("تعذر تحميل العروض: " + error, false);
-                });
+        JSONObject selected = details.optJSONObject(quotaIndex);
+        String selectedQuota = selected == null ? "0" : selected.optString("Quota", "0");
+        String selectedPrice = selected == null ? "—" : selected.optString("DiscountedPrice", selected.optString("Price", "—"));
+        if (selectedPrice.isEmpty() || selectedPrice.equals("null")) selectedPrice = selected == null ? "—" : selected.optString("Price", "—");
+        addBottomSummary(parseIntSafe(selectedQuota), selectedPrice);
+
+        Button subscribe = button("اشترك الآن", true);
+        addFooterButton(subscribe);
+        subscribe.setOnClickListener(v -> {
+            if (validityIndex < 0 || quotaIndex < 0 || currentLayer() == null || currentDetails().optJSONObject(quotaIndex) == null) {
+                message("اختر مدة العرض والكمية أولاً.");
+                return;
             }
+            selectedOffer = currentOffer();
+            selectedLayer = currentLayer();
+            selectedDetail = currentDetails().optJSONObject(quotaIndex);
+            confirmRedeem();
         });
     }
 
-    private void showLoginMessage(String error, boolean invalidCredentials) {
-        showLogin();
-
-        phoneInput.setText(phone);
-        passwordInput.setText("");
-
-        if (invalidCredentials) {
-            markError(phoneInput);
-            markError(passwordInput);
-        }
-
-        TextView errorText = text(error, 14, Color.rgb(190, 35, 35), true);
-        errorText.setPadding(dp(8), dp(12), dp(8), dp(12));
-        content.addView(errorText, 0);
+    private LinearLayout selectorTile(String value, String unit, boolean selected, int minHeight) {
+        LinearLayout tile = column();
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(8), dp(10), dp(8), dp(10));
+        tile.setBackground(shape(selected ? ORANGE : Color.WHITE,
+            selected ? ORANGE : Color.rgb(229, 225, 220)));
+        TextView number = text(value, 21, selected ? Color.WHITE : INK, true);
+        number.setGravity(Gravity.CENTER);
+        TextView label = text(unit, 12, selected ? Color.WHITE : MUTED, false);
+        label.setGravity(Gravity.CENTER);
+        tile.addView(number);
+        tile.addView(label);
+        return tile;
     }
 
-    private JSONObject post(String path, JSONObject payload, boolean login, String token) throws Exception {
-        URL url = new URL(BASE + path);
-        HttpURLConnection c = (HttpURLConnection) url.openConnection();
-        c.setRequestMethod("POST");
-        c.setConnectTimeout(30000);
-        c.setReadTimeout(30000);
-        c.setDoOutput(true);
-        c.setRequestProperty("User-Agent", login ? "okhttp/4.10.0" : "okhttp/4.12.0");
-        c.setRequestProperty("Connection", "Keep-Alive");
-        c.setRequestProperty("Accept-Encoding", "gzip");
-        c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-        if (!login) {
-            c.setRequestProperty("IsAndroid", "true");
-            c.setRequestProperty("OsVersion", "16");
-            c.setRequestProperty("AppVersion", "10.4.3");
-            c.setRequestProperty("isEasyLogin", "true");
-            c.setRequestProperty("Token", token);
-        }
-        byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
-        c.getOutputStream().write(bytes);
-        int status = c.getResponseCode();
-        InputStream stream = status >= 400 ? c.getErrorStream() : c.getInputStream();
-        String body = "";
-        if (stream != null) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096]; int n;
-            while ((n = stream.read(buf)) != -1) out.write(buf, 0, n);
-            body = out.toString("UTF-8");
-            stream.close();
-        }
-        c.disconnect();
-        if (status == 401 && login) {
-            throw new Exception("LOGIN_INVALID_CREDENTIALS");
-        }
-
-        if (status != 200) {
-            throw new Exception("استجابة Orange: HTTP " + status + "\n"
-                + body.substring(0, Math.min(450, body.length())));
-        }
-        try {
-            return new JSONObject(body);
-        } catch (JSONException e) {
-            if (body.contains("Request Rejected") || body.contains("Support ID")) {
-                throw new Exception("بوابة حماية Orange رفضت الطلب. لم يتم تجاوز الحماية.\n" + body.replaceAll("<[^>]*>", " ").trim().substring(0, Math.min(350, body.replaceAll("<[^>]*>", " ").trim().length())));
-            }
-            throw new Exception("السيرفر لم يُرجع JSON صالحاً.");
-        }
+    private int parseIntSafe(String value) {
+        try { return Integer.parseInt(value.replaceAll("[^0-9]", "")); }
+        catch (Exception e) { return 0; }
     }
 
-    private String login(String number, String password, String channelPass) throws Exception {
-        JSONObject channel = new JSONObject();
-        channel.put("ChannelName", CHANNEL);
-        channel.put("Password", channelPass);
-        JSONObject p = new JSONObject();
-        p.put("appVersion", "9.0.1");
-        p.put("channel", channel);
-        p.put("dialNumber", number);
-        p.put("isAndroid", true);
-        p.put("lang", "ar");
-        p.put("password", password);
-        JSONObject data = post("/SignIn.svc/SignInUser", p, true, null);
-        JSONObject result = data.optJSONObject("SignInUserResult");
-        String token = result == null ? "" : result.optString("AccessToken", "");
+    private void addBottomSummary(int quota, String price) {
+        actions.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout summary = new LinearLayout(this);
+        summary.setOrientation(LinearLayout.HORIZONTAL);
+        summary.setGravity(Gravity.CENTER_VERTICAL);
+        summary.setPadding(dp(8), dp(12), dp(8), dp(12));
+        summary.setBackground(shape(Color.WHITE, Color.rgb(235,229,223)));
 
-        if (token == null || token.trim().isEmpty()
-                || token.equalsIgnoreCase("null")
-                || token.equalsIgnoreCase("failed")
-                || token.equalsIgnoreCase("fail")) {
-            throw new Exception("LOGIN_INVALID_CREDENTIALS");
-        }
+        LinearLayout units = column();
+        TextView unitsTitle = text("إجمالي الوحدات", 14, INK, true);
+        TextView unitsValue = text(quota + " وحدة", 20, ORANGE, true);
+        unitsTitle.setGravity(Gravity.CENTER);
+        unitsValue.setGravity(Gravity.CENTER);
+        units.addView(unitsTitle);
+        units.addView(unitsValue);
 
-        return token;
-    }
+        View divider = new View(this);
+        divider.setBackgroundColor(Color.rgb(225,220,215));
+        LinearLayout cost = column();
+        TextView costTitle = text("إجمالي السعر", 14, INK, true);
+        TextView costValue = text(price + " جنيه", 20, ORANGE, true);
+        costTitle.setGravity(Gravity.CENTER);
+        costValue.setGravity(Gravity.CENTER);
+        cost.addView(costTitle);
+        cost.addView(costValue);
 
-    private JSONObject inquire(String number, String password, String token, String channelPass) throws Exception {
-        JSONObject p = new JSONObject();
-        p.put("ChannelName", CHANNEL);
-        p.put("ChannelPassword", channelPass);
-        p.put("Dial", number);
-        p.put("Language", "ar");
-        p.put("Password", password);
-        JSONObject data = post("/APIs/Promotions/api/DesignYourOffer/Inquire", p, false, token);
-        if (data.optInt("ErrorCode", -1) != 0) throw new Exception(data.optString("ErrorDescription", "تعذر تحميل العروض."));
-        return data;
-    }
-
-    private void setBusy(boolean value, String message) {
-        busy = value;
-        if (value) {
-            content.removeAllViews();
-            ProgressBar bar = new ProgressBar(this);
-            content.addView(bar);
-            TextView t = text(message, 14, MUTED, false);
-            t.setGravity(Gravity.CENTER);
-            content.addView(t);
-            actions.removeAllViews();
-        }
-    }
-
-    private void showWizard() {
-        if (step == 0) renderTypes();
-        else if (step == 1) renderValidities();
-        else if (step == 2) renderQuotas();
-        else renderReview();
-    }
-
-    private JSONObject currentOffer() { return offers.optJSONObject(offerIndex); }
-    private JSONArray currentLayers() { return currentOffer().optJSONArray("ValidityLayerItems"); }
-    private JSONObject currentLayer() { return currentLayers().optJSONObject(validityIndex); }
-    private JSONArray currentDetails() { return currentLayer().optJSONArray("OfferDetailsItems"); }
-
-    private void card(String titleText, String desc, boolean chosen, Runnable action) {
-        LinearLayout box = column();
-        box.setPadding(dp(16), dp(15), dp(16), dp(15));
-        box.setBackground(shape(chosen ? Color.rgb(255,248,242) : Color.WHITE,
-            chosen ? ORANGE : Color.rgb(235,229,223)));
-        TextView t = text(titleText, 16, INK, true);
-        TextView s = text(desc, 12, MUTED, false);
+        summary.addView(units, new LinearLayout.LayoutParams(0, -2, 1));
+        summary.addView(divider, new LinearLayout.LayoutParams(dp(1), dp(48)));
+        summary.addView(cost, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-        sp.topMargin = dp(4);
-        box.addView(t); box.addView(s, sp);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.bottomMargin = dp(10);
-        content.addView(box, p);
-        box.setOnClickListener(v -> action.run());
+        sp.topMargin = dp(8);
+        actions.addView(summary, sp);
     }
 
-    private void renderTypes() {
-        baseScreen("اختار عرضك", "العروض المتاحة لخطك • ابدأ من الوحدات ويمكنك التبديل بين الأنواع.");
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setGravity(Gravity.CENTER);
-        String[] names = {"الوحدات", "الميجابايت", "الدقائق"};
-        for (int i = 0; i < names.length; i++) {
-            final int category = i;
-            Button tab = button(names[i], catalogCategory == i);
-            tab.setTextSize(12);
-            LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, dp(44), 1);
-            tp.setMargins(dp(3), 0, dp(3), dp(12));
-            tabs.addView(tab, tp);
-            tab.setOnClickListener(v -> { catalogCategory = category; renderTypes(); });
-        }
-        content.addView(tabs);
-
-        boolean hasOrangePicks = false;
-        for (int i = 0; i < offers.length(); i++) {
-            JSONObject o = offers.optJSONObject(i);
-            if (o != null && isOrangePick(o) && categoryOf(o) == catalogCategory) hasOrangePicks = true;
-        }
-        if (hasOrangePicks) {
-            TextView favTitle = text("اختيارات Orange المميزة", 17, ORANGE, true);
-            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(-1, -2);
-            fp.bottomMargin = dp(10);
-            content.addView(favTitle, fp);
-            for (int i = 0; i < offers.length(); i++) {
-                JSONObject o = offers.optJSONObject(i);
-                if (o != null && isOrangePick(o) && categoryOf(o) == catalogCategory) addCatalogOffer(o, i, true);
-            }
-        }
-
-        TextView allTitle = text(hasOrangePicks ? "باقي العروض" : "العروض المتاحة", 17, INK, true);
-        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-1, -2);
-        ap.topMargin = dp(8); ap.bottomMargin = dp(10);
-        content.addView(allTitle, ap);
-        int count = 0;
-        for (int i = 0; i < offers.length(); i++) {
-            JSONObject o = offers.optJSONObject(i);
-            if (o != null && categoryOf(o) == catalogCategory && !isOrangePick(o)) {
-                addCatalogOffer(o, i, false); count++;
-            }
-        }
-        if (!hasOrangePicks && count == 0) {
-            TextView empty = text("لا توجد عروض من هذا النوع حاليًا.", 14, MUTED, false);
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, dp(24), 0, dp(24));
-            content.addView(empty);
-        }
-        Button exit=button("تسجيل الخروج",false);
-        addButtonRow(null,exit);
-        exit.setOnClickListener(v -> showLogin());
+    private void addFooterButton(Button b) {
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, dp(54));
+        bp.topMargin = dp(10);
+        actions.addView(b, bp);
     }
 
     private int categoryOf(JSONObject offer) {
@@ -722,214 +647,10 @@ public class MainActivity extends Activity {
         return 0;
     }
 
-    // تُقرأ علامات التمييز فقط إذا أرسلها API صراحةً؛ لا نخترع ترشيحات من عندنا.
     private boolean isOrangePick(JSONObject offer) {
         return offer.optBoolean("IsFavorite", false) || offer.optBoolean("IsFeatured", false)
             || offer.optBoolean("IsRecommended", false) || offer.optBoolean("IsSpecialOffer", false)
             || offer.optBoolean("IsBestOffer", false);
-    }
-
-    private void addCatalogOffer(JSONObject offer, int index, boolean featured) {
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), dp(12), dp(12), dp(12));
-        row.setBackground(shape(Color.WHITE, featured ? ORANGE : Color.rgb(235,229,223)));
-        LinearLayout info = column();
-        TextView name = text(offer.optString("OfferTypeTitle", "عرض Orange"), 15, INK, true);
-        TextView desc = text(featured ? "اختيار مميز من Orange" : "اضغط لعرض تفاصيل وباقات هذا العرض", 11, MUTED, false);
-        info.addView(name); info.addView(desc);
-        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView arrow = text("‹", 26, ORANGE, true);
-        arrow.setGravity(Gravity.CENTER);
-        row.addView(arrow, new LinearLayout.LayoutParams(dp(28), dp(36)));
-        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
-        rp.bottomMargin = dp(9);
-        content.addView(row, rp);
-        row.setOnClickListener(v -> {
-            offerIndex = index; validityIndex = -1; quotaIndex = -1; step = 1; showWizard();
-        });
-    }
-
-    private void renderValidities() {
-        JSONObject offer = currentOffer();
-        baseScreen("اختار عدد الأيام", "اختر مدة العرض من الاختيارات التي أرسلها سيرفر Orange.");
-        TextView offerName = text(offer.optString("OfferTypeTitle", "عرض Orange"), 14, ORANGE, true);
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
-        np.bottomMargin = dp(12);
-        content.addView(offerName, np);
-
-        JSONArray layers = currentLayers();
-        HorizontalScrollView horizontal = new HorizontalScrollView(this);
-        horizontal.setHorizontalScrollBarEnabled(false);
-        LinearLayout choices = new LinearLayout(this);
-        choices.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < layers.length(); i++) {
-            final int index = i;
-            JSONObject layer = layers.optJSONObject(i);
-            if (layer == null) continue;
-            JSONObject validity = layer.optJSONObject("ValidityItem");
-            if (validity == null) validity = new JSONObject();
-            String days = validity.optString("Validity", "");
-            String titleText = validity.optString("Title", "");
-            String label = (days + " " + titleText).trim();
-            if (label.isEmpty()) label = "اختيار " + (i + 1);
-
-            LinearLayout item = column();
-            item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(15), dp(16), dp(15), dp(16));
-            item.setMinimumWidth(dp(104));
-            boolean selected = validityIndex == i;
-            item.setBackground(shape(selected ? Color.rgb(255, 242, 232) : Color.WHITE,
-                selected ? ORANGE : Color.rgb(235, 229, 223)));
-            TextView dayText = text(days.isEmpty() ? label : days, 20, selected ? ORANGE : INK, true);
-            dayText.setGravity(Gravity.CENTER);
-            item.addView(dayText);
-            if (!titleText.isEmpty() && !titleText.equals(days)) {
-                TextView sub = text(titleText, 11, MUTED, false);
-                sub.setGravity(Gravity.CENTER);
-                item.addView(sub);
-            }
-            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-2, dp(82));
-            ip.rightMargin = dp(8);
-            choices.addView(item, ip);
-            item.setOnClickListener(v -> {
-                validityIndex = index;
-                quotaIndex = -1;
-                step = 2;
-                showWizard();
-            });
-        }
-        horizontal.addView(choices);
-        content.addView(horizontal, new LinearLayout.LayoutParams(-1, dp(94)));
-
-        TextView hint = text("اسحب يمينًا ويسارًا لرؤية باقي مدد الصلاحية.", 11, MUTED, false);
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-        hp.topMargin = dp(8);
-        content.addView(hint, hp);
-
-        Button back = button("رجوع", false);
-        Button exit = button("إلغاء", true);
-        addButtonRow(back, exit);
-        back.setOnClickListener(v -> { step = 0; showWizard(); });
-        exit.setOnClickListener(v -> showLogin());
-    }
-
-    private void renderQuotas() {
-        JSONObject validity = currentLayer().optJSONObject("ValidityItem");
-        if (validity == null) validity = new JSONObject();
-        String days = (validity.optString("Validity", "") + " " + validity.optString("Title", "")).trim();
-        baseScreen("اختار عدد الوحدات", "الكميات والأسعار المعروضة هنا واردة مباشرة من سيرفر Orange.");
-        TextView validityLabel = text("مدة العرض: " + days, 13, ORANGE, true);
-        LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(-1, -2);
-        vp.bottomMargin = dp(12);
-        content.addView(validityLabel, vp);
-
-        JSONArray details = currentDetails();
-        HorizontalScrollView horizontal = new HorizontalScrollView(this);
-        horizontal.setHorizontalScrollBarEnabled(false);
-        LinearLayout choices = new LinearLayout(this);
-        choices.setOrientation(LinearLayout.HORIZONTAL);
-
-        for (int i = 0; i < details.length(); i++) {
-            final int index = i;
-            JSONObject detail = details.optJSONObject(i);
-            if (detail == null) continue;
-
-            String quota = detail.optString("Quota", "—");
-            String extra = detail.isNull("ExtraQuota") ? "" : detail.optString("ExtraQuota", "");
-            String price = detail.optString("DiscountedPrice", detail.optString("Price", "—"));
-            if (price.equals("null") || price.isEmpty()) price = detail.optString("Price", "—");
-            String unit = detail.optString("PriceUnitOfMeasurement", "جنيه");
-            boolean selected = quotaIndex == i;
-
-            LinearLayout item = column();
-            item.setGravity(Gravity.CENTER);
-            item.setPadding(dp(14), dp(14), dp(14), dp(14));
-            item.setMinimumWidth(dp(128));
-            item.setBackground(shape(selected ? Color.rgb(255, 242, 232) : Color.WHITE,
-                selected ? ORANGE : Color.rgb(235, 229, 223)));
-
-            TextView quantity = text(quota, 20, selected ? ORANGE : INK, true);
-            quantity.setGravity(Gravity.CENTER);
-            item.addView(quantity);
-
-            TextView unitLabel = text("وحدة", 11, MUTED, false);
-            unitLabel.setGravity(Gravity.CENTER);
-            item.addView(unitLabel);
-
-            if (!extra.isEmpty()) {
-                TextView extraLabel = text("إضافي " + extra, 11, MUTED, false);
-                extraLabel.setGravity(Gravity.CENTER);
-                LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(-1, -2);
-                ep.topMargin = dp(5);
-                item.addView(extraLabel, ep);
-            }
-
-            TextView priceLabel = text(price + " " + unit, 13, INK, true);
-            priceLabel.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-1, -2);
-            pp.topMargin = dp(7);
-            item.addView(priceLabel, pp);
-
-            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(-2, dp(112));
-            ip.rightMargin = dp(8);
-            choices.addView(item, ip);
-            item.setOnClickListener(v -> {
-                quotaIndex = index;
-                step = 3;
-                showWizard();
-            });
-        }
-
-        horizontal.addView(choices);
-        content.addView(horizontal, new LinearLayout.LayoutParams(-1, dp(124)));
-
-        TextView hint = text("اسحب يمينًا ويسارًا لرؤية باقي كميات الوحدات المتاحة.", 11, MUTED, false);
-        LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(-1, -2);
-        hp.topMargin = dp(8);
-        content.addView(hint, hp);
-
-        Button back = button("رجوع", false);
-        Button exit = button("إلغاء", true);
-        addButtonRow(back, exit);
-        back.setOnClickListener(v -> { step = 1; showWizard(); });
-        exit.setOnClickListener(v -> showLogin());
-    }
-
-    private void renderReview() {
-        selectedOffer=currentOffer();
-        selectedLayer=currentLayer();
-        selectedDetail=currentDetails().optJSONObject(quotaIndex);
-        JSONObject vi=selectedLayer.optJSONObject("ValidityItem"); if(vi==null)vi=new JSONObject();
-        String extra=selectedDetail.isNull("ExtraQuota")?"غير متاح":selectedDetail.optString("ExtraQuota");
-        String price=selectedDetail.optString("DiscountedPrice",selectedDetail.optString("Price","—"));
-        if(price.equals("null")||price.isEmpty())price=selectedDetail.optString("Price","—");
-        String unit=selectedDetail.optString("PriceUnitOfMeasurement","جنيه");
-        baseScreen("مراجعة العرض", "الخطوة 4 من 4 • راجع البيانات قبل التفعيل.");
-        addSummary("نوع العرض",selectedOffer.optString("OfferTypeTitle"));
-        addSummary("مدة الصلاحية",vi.optString("Validity")+" "+vi.optString("Title"));
-        addSummary("الكمية",selectedDetail.optString("Quota"));
-        addSummary("الوحدات الإضافية",extra);
-        addSummary("السعر",price+" "+unit);
-        TextView note=text("لن يتم إرسال طلب التفعيل إلا بعد إدخال كلمة المرور وتأكيد العملية.",12,MUTED,false);
-        note.setPadding(0,dp(16),0,dp(8));content.addView(note);
-        Button back=button("تعديل الاختيار",false); Button confirm=button("متابعة للتأكيد  ←",true);
-        addButtonRow(back,confirm);
-        back.setOnClickListener(v->{step=2;showWizard();});
-        confirm.setOnClickListener(v->confirmRedeem());
-    }
-
-    private void addSummary(String label,String value) {
-        LinearLayout row=new LinearLayout(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(14),dp(14),dp(14),dp(14));
-        row.setBackground(shape(Color.WHITE,Color.rgb(237,231,225)));
-        TextView l=text(label,13,MUTED,false); l.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-        TextView val=text(value,14,INK,true); val.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
-        row.addView(l,new LinearLayout.LayoutParams(0,-2,1));
-        row.addView(val);
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(8);
-        content.addView(row,p);
     }
 
     private void confirmRedeem() {
@@ -1010,9 +731,7 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if(busy)return;
-        if(step==3){step=2;showWizard();}
-        else if(step==2){step=1;showWizard();}
-        else if(step==1){step=0;showWizard();}
+        if (step == 3 || step == 2 || step == 1) { step = 0; showWizard(); }
         else super.onBackPressed();
     }
 
