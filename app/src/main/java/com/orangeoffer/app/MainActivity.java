@@ -170,7 +170,7 @@ public class MainActivity extends Activity {
 
     private void showLogin() {
         baseScreen("اختار عرضك بطريقتك", "سجّل الدخول لتحميل العروض المتاحة على خطك.");
-        TextView info = text("بيانات الدخول تُستخدم لإتمام طلب API ولا تُحفظ في ملفات التطبيق.", 12, MUTED, false);
+        TextView info = text("Mostafa", MUTED, false);
         info.setBackground(shape(Color.WHITE, Color.rgb(240,234,228)));
         info.setPadding(dp(14), dp(14), dp(14), dp(14));
         content.addView(info);
