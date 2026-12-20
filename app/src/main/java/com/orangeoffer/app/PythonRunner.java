@@ -14,12 +14,14 @@ public class PythonRunner {
     ) throws Exception {
 
         if (!Python.isStarted()) {
-            Python.start(new AndroidPlatform(context));
+            Python.start(
+                new AndroidPlatform(context.getApplicationContext())
+            );
         }
 
-        Python py = Python.getInstance();
+        Python python = Python.getInstance();
 
-        return py.getModule("scripts.example")
+        return python.getModule("scripts.example")
                 .callAttr("run", message)
                 .toString();
     }
