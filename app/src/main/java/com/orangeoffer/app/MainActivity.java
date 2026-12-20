@@ -1,5 +1,6 @@
 
 package com.orangeoffer.app;
+import android.content.Intent;
 
 import android.app.Activity;
 import android.app.AlertDialog;
