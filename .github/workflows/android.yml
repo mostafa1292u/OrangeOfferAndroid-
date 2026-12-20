@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+
   workflow_dispatch:
 
 permissions:
@@ -16,14 +17,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. تحميل المشروع مباشرة دون Git Checkout
+
+      # 1. تحميل المشروع دون استخدام Git Checkout
       - name: Download Repository
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
 
-          echo "Downloading OrangeOfferAndroid..."
+          echo "Downloading Orange Offer..."
 
           curl -fL \
             -H "Authorization: Bearer $GH_TOKEN" \
@@ -33,12 +35,11 @@ jobs:
 
           mkdir project
           tar -xzf source.tar.gz --strip-components=1 -C project
-
           cp -a project/. .
+
           rm -rf project source.tar.gz
 
-          echo "Repository downloaded successfully"
-          ls -la
+          echo "Download completed"
 
       # 2. تجهيز Java
       - name: Setup Java
@@ -53,7 +54,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      # 4. التأكد من ملفات المشروع
+      # 4. فحص المشروع
       - name: Check Project
         run: |
           set -e
@@ -65,45 +66,46 @@ jobs:
 
           echo "Project files OK"
 
-      # 5. التأكد من أسرار التوقيع
+      # 5. فحص أسرار التوقيع
       - name: Check Signing Secrets
         env:
-          KEY: ${{ secrets.SIGNING_KEY_BASE64 }}
-          STORE: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -e
 
-          test -n "$KEY"
-          test -n "$STORE"
-          test -n "$ALIAS"
-          test -n "$PASSWORD"
+          test -n "$KEY" || (echo "Missing keystore secret" && exit 1)
+          test -n "$STORE" || (echo "Missing store password" && exit 1)
+          test -n "$ALIAS" || (echo "Missing key alias" && exit 1)
+          test -n "$PASSWORD" || (echo "Missing key password" && exit 1)
 
           echo "Signing secrets OK"
 
-      # 6. تجهيز مفتاح التوقيع
+      # 6. تجهيز ملف التوقيع
       - name: Decode Release Keystore
         env:
-          KEY: ${{ secrets.SIGNING_KEY_BASE64 }}
+          KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           set -e
 
           echo "$KEY" | base64 --decode > app/release-key.jks
+
           test -s app/release-key.jks
 
           echo "Keystore ready"
 
-      # 7. بناء نسخة Release
+      # 7. بناء التطبيق
       - name: Build Release APK
         env:
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           gradle --no-daemon :app:assembleRelease
 
-      # 8. التحقق من ملف APK
+      # 8. التحقق من APK
       - name: Verify APK
         run: |
           set -e
@@ -111,9 +113,9 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
 
           test -f "$APK"
-          ls -lh "$APK"
 
-          echo "APK built successfully"
+          echo "APK created successfully"
+          ls -lh "$APK"
 
       # 9. رفع APK للتنزيل
       - name: Upload APK
