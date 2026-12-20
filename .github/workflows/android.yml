@@ -12,49 +12,60 @@ permissions:
 
 jobs:
   build:
-    name: Build Orange Offer
+    name: Build Orange Offer APK
     runs-on: ubuntu-latest
 
     steps:
-      # 1. تحديث Git
-      - name: Setup Git
+      # 1. تحميل المشروع مباشرة دون Git Checkout
+      - name: Download Repository
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y git
-          git --version
-          git config --global protocol.version 1
+          set -e
 
-      # 2. تحميل المشروع
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 1
-          persist-credentials: false
+          echo "Downloading OrangeOfferAndroid..."
 
-      # 3. تجهيز Java
+          curl -fL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/mostafa1292u/OrangeOfferAndroid-/tarball/refs/heads/main" \
+            -o source.tar.gz
+
+          mkdir project
+          tar -xzf source.tar.gz --strip-components=1 -C project
+
+          cp -a project/. .
+          rm -rf project source.tar.gz
+
+          echo "Repository downloaded successfully"
+          ls -la
+
+      # 2. تجهيز Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 4. تجهيز Gradle
+      # 3. تجهيز Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      # 5. فحص ملفات المشروع
+      # 4. التأكد من ملفات المشروع
       - name: Check Project
         run: |
+          set -e
+
           test -f settings.gradle
           test -f build.gradle
           test -f app/build.gradle
           test -f app/src/main/AndroidManifest.xml
+
           echo "Project files OK"
 
-      # 6. فحص أسرار التوقيع
+      # 5. التأكد من أسرار التوقيع
       - name: Check Signing Secrets
         env:
           KEY: ${{ secrets.SIGNING_KEY_BASE64 }}
@@ -62,21 +73,28 @@ jobs:
           ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
+          set -e
+
           test -n "$KEY"
           test -n "$STORE"
           test -n "$ALIAS"
           test -n "$PASSWORD"
+
           echo "Signing secrets OK"
 
-      # 7. إنشاء ملف التوقيع
-      - name: Decode Keystore
+      # 6. تجهيز مفتاح التوقيع
+      - name: Decode Release Keystore
         env:
           KEY: ${{ secrets.SIGNING_KEY_BASE64 }}
         run: |
+          set -e
+
           echo "$KEY" | base64 --decode > app/release-key.jks
           test -s app/release-key.jks
 
-      # 8. بناء التطبيق
+          echo "Keystore ready"
+
+      # 7. بناء نسخة Release
       - name: Build Release APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -85,14 +103,19 @@ jobs:
         run: |
           gradle --no-daemon :app:assembleRelease
 
-      # 9. التحقق من APK
+      # 8. التحقق من ملف APK
       - name: Verify APK
         run: |
+          set -e
+
           APK="app/build/outputs/apk/release/app-release.apk"
+
           test -f "$APK"
           ls -lh "$APK"
 
-      # 10. رفع APK
+          echo "APK built successfully"
+
+      # 9. رفع APK للتنزيل
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
