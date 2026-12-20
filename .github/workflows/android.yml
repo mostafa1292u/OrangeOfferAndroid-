@@ -5,77 +5,78 @@ on:
   push:
     branches:
       - main
-    tags:
-      - 'v*'
-
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build Orange Offer
     runs-on: ubuntu-latest
 
     steps:
-      # 1. تحميل المشروع من الفرع الرئيسي
+      # 1. تحديث Git
+      - name: Setup Git
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git
+          git --version
+          git config --global protocol.version 1
+
+      # 2. تحميل المشروع
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
-          ref: refs/heads/main
-          fetch-depth: 0
-          fetch-tags: true
+          ref: main
+          fetch-depth: 1
           persist-credentials: false
 
-      # 2. تجهيز Java
+      # 3. تجهيز Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 3. تجهيز Gradle
+      # 4. تجهيز Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      # 4. التأكد من وجود ملفات المشروع
+      # 5. فحص ملفات المشروع
       - name: Check Project
         run: |
-          echo "Checking project files..."
           test -f settings.gradle
           test -f build.gradle
           test -f app/build.gradle
           test -f app/src/main/AndroidManifest.xml
-          test -f app/src/main/java/com/orangeoffer/app/MainActivity.java
           echo "Project files OK"
 
-      # 5. التأكد من وجود بيانات التوقيع
+      # 6. فحص أسرار التوقيع
       - name: Check Signing Secrets
         env:
-          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          KEY: ${{ secrets.SIGNING_KEY_BASE64 }}
+          STORE: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          test -n "$SIGNING_KEY_BASE64" || (echo "Missing SIGNING_KEY_BASE64" && exit 1)
-          test -n "$SIGNING_STORE_PASSWORD" || (echo "Missing SIGNING_STORE_PASSWORD" && exit 1)
-          test -n "$SIGNING_KEY_ALIAS" || (echo "Missing SIGNING_KEY_ALIAS" && exit 1)
-          test -n "$SIGNING_KEY_PASSWORD" || (echo "Missing SIGNING_KEY_PASSWORD" && exit 1)
+          test -n "$KEY"
+          test -n "$STORE"
+          test -n "$ALIAS"
+          test -n "$PASSWORD"
           echo "Signing secrets OK"
 
-      # 6. إعادة إنشاء ملف مفتاح التوقيع
-      - name: Decode Release Keystore
+      # 7. إنشاء ملف التوقيع
+      - name: Decode Keystore
         env:
-          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          KEY: ${{ secrets.SIGNING_KEY_BASE64 }}
         run: |
-          echo "$SIGNING_KEY_BASE64" | base64 --decode > app/release-key.jks
+          echo "$KEY" | base64 --decode > app/release-key.jks
           test -s app/release-key.jks
-          echo "Keystore created successfully"
 
-      # 7. بناء نسخة Release
+      # 8. بناء التطبيق
       - name: Build Release APK
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -84,31 +85,18 @@ jobs:
         run: |
           gradle --no-daemon :app:assembleRelease
 
-      # 8. التأكد من وجود APK
+      # 9. التحقق من APK
       - name: Verify APK
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
           ls -lh "$APK"
 
-      # 9. رفع APK كملف قابل للتنزيل
-      - name: Upload APK Artifact
+      # 10. رفع APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: OrangeOffer-Release-APK
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
-
-      # 10. نشر إصدار GitHub Release عند استخدام Tag
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          name: Orange Offer ${{ github.ref_name }}
-          body: |
-            Orange Offer Android Release
-
-            APK: app-release.apk
-          files: app/build/outputs/apk/release/app-release.apk
-          generate_release_notes: true
