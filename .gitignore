@@ -4,3 +4,12 @@ local.properties
 *.iml
 app/build/
 .env
+
+*.jks
+*.keystore
+*.base64
+*.bak*
+*.before-*
+backup-before-*/__pycache__/
+backup-before-*/
+__pycache__/

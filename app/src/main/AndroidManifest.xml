@@ -1,4 +1,3 @@
-
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
@@ -15,9 +14,6 @@
         <activity
             android:name=".MainActivity"
             android:exported="true">
-        <activity
-            android:name=".ScriptActivity"
-            android:exported="false" />
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -25,6 +21,10 @@
             </intent-filter>
 
         </activity>
+
+        <activity
+            android:name=".ScriptActivity"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

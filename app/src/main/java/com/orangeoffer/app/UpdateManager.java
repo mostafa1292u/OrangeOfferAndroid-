@@ -149,19 +149,22 @@ public class UpdateManager {
     ) {
         if (activity.isFinishing()) return;
 
-        new AlertDialog.Builder(activity)
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity)
             .setTitle("تحديث جديد متاح")
             .setMessage(
                 "يتوفر إصدار أحدث من Orange Offer.\n\n" +
                 "الإصدار: " + version +
                 "\n\nهل تريد تنزيل التحديث الآن؟"
             )
-            .setCancelable(true)
-            .setNegativeButton("لاحقًا", null)
+            .setCancelable(false)
             .setPositiveButton("تحديث الآن", (dialog, which) ->
                 download(activity, url)
-            )
-            .show();
+            );
+
+        AlertDialog dialog = builder.create();
+        dialog.setCancelable(false);
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.show();
     }
 
     private static void download(Activity activity, String url) {

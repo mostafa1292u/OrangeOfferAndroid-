@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
     private TextView title, subtitle, stepLabel;
     private EditText phoneInput, passwordInput;
 
-    private String phone, accessToken, channelPassword;
+    private String phone, accessToken, channelPassword, userPassword;
 
     private JSONArray offers = new JSONArray();
     private JSONArray appGroups = new JSONArray();
@@ -254,6 +254,8 @@ public void onCreate(Bundle state) {
 
     private void showLogin() {
 
+        userPassword = "";
+
         baseScreen(
             "اختار عرضك بطريقتك",
             "سجّل الدخول لتحميل العروض المتاحة على خطك."
@@ -370,6 +372,7 @@ public void onCreate(Bundle state) {
                     throw new Exception("لا توجد عروض متاحة على هذا الخط حاليًا.");
                 }
 
+                userPassword = password;
                 offers = eligible;
 
                 appGroups = data.optJSONArray("ApplicationFamilyGroups");
@@ -801,8 +804,11 @@ public void onCreate(Bundle state) {
 
             addBottomSummary(0, "—");
 
-            Button logout = button("تسجيل الخروج", false);
+            Button tools = button("أدوات Python", true);
+            addFooterButton(tools);
+            tools.setOnClickListener(v -> openTools());
 
+            Button logout = button("تسجيل الخروج", false);
             addFooterButton(logout);
 
             logout.setOnClickListener(v -> showLogin());
@@ -1027,6 +1033,10 @@ public void onCreate(Bundle state) {
             parseIntSafe(selectedQuota),
             selectedPrice
         );
+
+        Button tools = button("أدوات Python", false);
+        addFooterButton(tools);
+        tools.setOnClickListener(v -> openTools());
 
         Button subscribe = button("اشترك الآن", true);
 
@@ -1268,50 +1278,26 @@ public void onCreate(Bundle state) {
             || offer.optBoolean("IsBestOffer", false);
     }
 
+    private void openTools() {
+        startActivity(new Intent(this, ScriptActivity.class));
+    }
+
     private void confirmRedeem() {
 
-        EditText pass = edit("كلمة مرور التفعيل", true);
-
-        LinearLayout box = column();
-
-        box.setPadding(dp(8), dp(4), dp(8), dp(4));
-
-        box.addView(text(
-            "أدخل كلمة مرور التفعيل، ثم أكد إرسال الطلب.",
-            13,
-            INK,
-            false
-        ));
-
-        box.addView(pass);
+        if (userPassword == null || userPassword.isEmpty()) {
+            message("انتهت جلسة تسجيل الدخول. سجّل الدخول مرة أخرى.");
+            showLogin();
+            return;
+        }
 
         new AlertDialog.Builder(this)
             .setTitle("تأكيد طلب التفعيل")
-            .setView(box)
-            .setNegativeButton("رجوع", (d,w) -> {})
-            .setPositiveButton("متابعة", (d,w) -> {
-
-                String redeemPass =
-                    pass.getText().toString();
-
-                if (redeemPass.isEmpty()) {
-
-                    message("أدخل كلمة مرور التفعيل.");
-                    return;
-                }
-
-                new AlertDialog.Builder(this)
-                    .setTitle("تأكيد نهائي")
-                    .setMessage(
-                        "هل أنت متأكد من إرسال طلب التفعيل إلى Orange؟"
-                    )
-                    .setNegativeButton("لا، رجوع", (dd,ww) -> {})
-                    .setPositiveButton(
-                        "نعم، أرسل الطلب",
-                        (dd,ww) -> sendRedeem(redeemPass)
-                    )
-                    .show();
-            })
+            .setMessage("هل أنت متأكد من إرسال طلب التفعيل إلى Orange؟")
+            .setNegativeButton("رجوع", (d, w) -> {})
+            .setPositiveButton(
+                "نعم، أرسل الطلب",
+                (d, w) -> sendRedeem(userPassword)
+            )
             .show();
     }
 
