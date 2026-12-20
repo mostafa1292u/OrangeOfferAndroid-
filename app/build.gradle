@@ -18,9 +18,7 @@ android {
 
     signingConfigs {
         release {
-            def keyFile = file("release-key.jks")
-
-            storeFile keyFile
+            storeFile file("release-key.jks")
             storePassword System.getenv("SIGNING_STORE_PASSWORD")
             keyAlias System.getenv("SIGNING_KEY_ALIAS")
             keyPassword System.getenv("SIGNING_KEY_PASSWORD")
@@ -33,4 +31,8 @@ android {
             minifyEnabled false
         }
     }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
 }
