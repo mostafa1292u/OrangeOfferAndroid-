@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "980326612581",
+    "project_id": "orange-offer-control",
+    "storage_bucket": "orange-offer-control.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:980326612581:android:ccd48ed1bf5746ee6a108c",
+        "android_client_info": {
+          "package_name": "com.orangeoffer.mo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAG7NNqYugXp3KwbCftWR0NhguiZaajCKs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
